@@ -1292,6 +1292,8 @@ class VarManager : public TObject
     kNone = 0,
     kPairPtCentFT0cCosThetaStarFT0c,
     kPairPtCentFT0cCosThetaStarRandom,
+    // A2 efficiency types
+    kLegEtaCentFT0C,
     // Add more efficiency types as needed
     kNEfficiencyTypes
   };
@@ -2139,7 +2141,7 @@ void VarManager::FillEvent(T const& event, float* values)
     values[kCollisionRandom] = gRandom->Rndm();
   }
 
-  if (fgUsedVars[kRandomPsi2]) {
+  if (fgUsedVars[kRandomPsi2] || fgUsedVars[kDeltaPhi_Random] || fgUsedVars[kCos2DeltaPhi_Random]) {
     values[kRandomPsi2] = gRandom->Uniform(-o2::constants::math::PIHalf, o2::constants::math::PIHalf);
   }
 
@@ -2689,9 +2691,13 @@ void VarManager::FillEvent(T const& event, float* values)
     values[kMCEventWeight] = event.weight();
     values[kMCEventImpParam] = event.impactParameter();
     values[kMCEventPlaneAngle] = event.eventPlaneAngle();
+
     if constexpr (requires { event.bestCollisionCentFT0C(); }) {
       // WARNING: temporary solution, ongoing work to provide proper MC gen. centrality
       values[kMCEventCentrFT0C] = event.bestCollisionCentFT0C();
+    }
+
+    if constexpr (requires { event.multMCNParticlesEta05(); event.multMCNParticlesEta08(); event.multMCNParticlesEta10(); }) {
       values[kMultMCNParticlesEta05] = event.multMCNParticlesEta05();
       values[kMultMCNParticlesEta08] = event.multMCNParticlesEta08();
       values[kMultMCNParticlesEta10] = event.multMCNParticlesEta10();
@@ -3182,8 +3188,8 @@ void VarManager::FillTrack(T const& track, float* values)
     uint64_t mftClsAndFlgs = track.mftClusterSizesAndTrackFlags();
     double meanClusterSize = 0;
     for (int i = 0; i < o2::dqconstants::defaults::NumMFTLayers; ++i) {
-      double size = (mftClsAndFlgs >> (i * 6)) & 0x3fULL;
-      values[kMftClusterSize + i] = (mftClsAndFlgs >> (i * 6)) & 0x3fULL;
+      double size = (mftClsAndFlgs >> static_cast<uint32_t>(i * 6)) & 0x3fULL;
+      values[kMftClusterSize + i] = (mftClsAndFlgs >> static_cast<uint32_t>(i * 6)) & 0x3fULL;
       if (size > 0) {
         meanClusterSize += size;
       }
@@ -3317,10 +3323,10 @@ void VarManager::FillTrack(T const& track, float* values)
       values[kIsITSibFirst] = static_cast<float>((track.itsClusterMap() & static_cast<uint8_t>(1)) > 0);
     }
     if (fgUsedVars[kIsITSibAny]) {
-      values[kIsITSibAny] = static_cast<float>((track.itsClusterMap() & (1 << static_cast<uint8_t>(0))) > 0 || (track.itsClusterMap() & (1 << static_cast<uint8_t>(1))) > 0 || (track.itsClusterMap() & (1 << static_cast<uint8_t>(2))) > 0);
+      values[kIsITSibAny] = static_cast<float>((track.itsClusterMap() & (1u << static_cast<uint8_t>(0))) > 0 || (track.itsClusterMap() & (1u << static_cast<uint8_t>(1))) > 0 || (track.itsClusterMap() & (1u << static_cast<uint8_t>(2))) > 0);
     }
     if (fgUsedVars[kIsITSibAll]) {
-      values[kIsITSibAll] = static_cast<float>((track.itsClusterMap() & (1 << static_cast<uint8_t>(0))) > 0 && (track.itsClusterMap() & (1 << static_cast<uint8_t>(1))) > 0 && (track.itsClusterMap() & (1 << static_cast<uint8_t>(2))) > 0);
+      values[kIsITSibAll] = static_cast<float>((track.itsClusterMap() & (1u << static_cast<uint8_t>(0))) > 0 && (track.itsClusterMap() & (1u << static_cast<uint8_t>(1))) > 0 && (track.itsClusterMap() & (1u << static_cast<uint8_t>(2))) > 0);
     }
 
     values[kTrackTime] = track.trackTime();
@@ -3356,7 +3362,7 @@ void VarManager::FillTrack(T const& track, float* values)
         uint32_t clsizeflag = track.itsClusterSizes();
         float mcls = 0.;
         for (unsigned int layer = 0; layer < o2::dqconstants::defaults::NumITSLayers; layer++) {
-          mcls += (clsizeflag >> (layer * 4)) & 0xF;
+          mcls += (clsizeflag >> (layer * 4u)) & 0xFu;
         }
         if (track.itsNCls() > 0) {
           values[kITSmeanClsSize] = mcls / track.itsNCls();
@@ -3367,7 +3373,7 @@ void VarManager::FillTrack(T const& track, float* values)
       if (fgUsedVars[kITSncls]) {
         values[kITSncls] = 0.0;
         for (int i = 0; i < o2::dqconstants::defaults::NumITSLayers; ++i) {
-          values[kITSncls] += ((track.itsClusterMap() & (1 << i)) ? 1 : 0);
+          values[kITSncls] += ((track.itsClusterMap() & (1u << static_cast<uint32_t>(i))) ? 1 : 0);
         }
       }
       if (fgUsedVars[kTPCnCRoverFindCls]) {
@@ -3430,7 +3436,7 @@ void VarManager::FillTrack(T const& track, float* values)
   // Quantities based on the dalitz selections
   if constexpr ((fillMap & DalitzBits) > 0) {
     for (int i = 0; i < o2::dqconstants::defaults::NumDalitzSelections; i++) {
-      values[kIsDalitzLeg + i] = static_cast<float>(track.dalitzBits() & (static_cast<uint8_t>(1) << i));
+      values[kIsDalitzLeg + i] = static_cast<float>(track.dalitzBits() & (static_cast<uint8_t>(1) << static_cast<uint32_t>(i)));
     }
   }
 
@@ -4031,6 +4037,17 @@ void VarManager::FillPair(T1 const& t1, T2 const& t2, float* values)
   values[kPt2] = t2.pt();
   values[kEta2] = t2.eta();
   values[kPhi2] = t2.phi();
+
+  if (fgUsedVars[kDeltaPhi_Random] || fgUsedVars[kCos2DeltaPhi_Random]) {
+    ROOT::Math::Boost boostv12{v12.BoostToCM()};
+    ROOT::Math::PtEtaPhiMVector v_daughter = boostv12(t1.sign() > 0 ? v1 : v2);
+    float phi = RecoDecay::constrainAngle(v_daughter.Phi(), -o2::constants::math::PI);
+    values[kPhiDau] = phi;
+    values[kDeltaPhi_Random] = phi > values[kRandomPsi2] ? phi - values[kRandomPsi2] : values[kRandomPsi2] - phi;
+    values[kDeltaPhi_Random] = values[kDeltaPhi_Random] > o2::constants::math::PI ? o2::constants::math::TwoPI - values[kDeltaPhi_Random] : values[kDeltaPhi_Random];
+    values[kDeltaPhi_Random] = values[kDeltaPhi_Random] > o2::constants::math::PIHalf ? o2::constants::math::PI - values[kDeltaPhi_Random] : values[kDeltaPhi_Random];
+    values[kCos2DeltaPhi_Random] = std::cos(2. * (phi - values[kRandomPsi2]));
+  }
 
   if (fgUsedVars[kDeltaPhiPair2]) {
     values[kDeltaPhiPair2] = RecoDecay::constrainAngle(v1.Phi() - v2.Phi(), -o2::constants::math::PIHalf);
@@ -6692,7 +6709,8 @@ void VarManager::FillPairVn(T1 const& t1, T2 const& t2, float* values)
   bool useA2FT0C = fgUsedVars[kDeltaPhi_FT0C] || fgUsedVars[kCos2DeltaPhi_FT0C] || fgUsedVars[kA2EP_FT0C];
   bool useA2FT0A = fgUsedVars[kDeltaPhi_FT0A] || fgUsedVars[kCos2DeltaPhi_FT0A] || fgUsedVars[kA2EP_FT0A];
   bool useCoherentJpsiA2 = useA2TPC || useA2FT0C || useA2FT0A;
-  if (useCoherentJpsiA2) {
+  float Psi2ATPC = Psi2A;
+  if (useA2TPC) {
     // remove daughter from TPC Q-vector
     // TODO: remove based on track cut in qVectorTable
     float Q2X0A = values[kQ2X0A] * values[kMultA];
@@ -6716,18 +6734,15 @@ void VarManager::FillPairVn(T1 const& t1, T2 const& t2, float* values)
       nNorm = nNorm - 1.;
     }
     values[kNnorm] = nNorm;
-    if (nNorm <= 0) {
-      values[kQ2X0A] = o2::dqconstants::InvalidValueF;
-      values[kQ2Y0A] = o2::dqconstants::InvalidValueF;
-      return;
+    if (nNorm > 0) {
+      Psi2ATPC = getEventPlane(2, Q2X0A / nNorm, Q2Y0A / nNorm);
+    } else {
+      Psi2ATPC = NAN;
     }
+    values[kPsi2A] = std::isfinite(Psi2ATPC) ? Psi2ATPC : o2::dqconstants::InvalidValueF;
+  }
 
-    Q2X0A = nNorm > 0 ? Q2X0A / nNorm : NAN;
-    Q2Y0A = nNorm > 0 ? Q2Y0A / nNorm : NAN;
-
-    float Psi2ATPC = getEventPlane(2, Q2X0A, Q2Y0A);
-    values[kPsi2A] = Psi2ATPC;
-
+  if (useCoherentJpsiA2) {
     // pT ~ 0.2, non-relativistic
     // ROOT::Math::PtEtaPhiMVector v_daughter = t1.sign() > 0 ? v1 - v2 : v2 - v1;
     // boost to Jpsi rest frame, then calculate the angle with respect to the event plane
@@ -6743,13 +6758,17 @@ void VarManager::FillPairVn(T1 const& t1, T2 const& t2, float* values)
     values[kDeltaPhi_FT0A] = values[kDeltaPhi_FT0A] > o2::constants::math::PI ? o2::constants::math::TwoPI - values[kDeltaPhi_FT0A] : values[kDeltaPhi_FT0A];
     values[kDeltaPhi_FT0C] = phi > Psi2C ? phi - Psi2C : Psi2C - phi;
     values[kDeltaPhi_FT0C] = values[kDeltaPhi_FT0C] > o2::constants::math::PI ? o2::constants::math::TwoPI - values[kDeltaPhi_FT0C] : values[kDeltaPhi_FT0C];
+    values[kDeltaPhi_Random] = phi > values[kRandomPsi2] ? phi - values[kRandomPsi2] : values[kRandomPsi2] - phi;
+    values[kDeltaPhi_Random] = values[kDeltaPhi_Random] > o2::constants::math::PI ? o2::constants::math::TwoPI - values[kDeltaPhi_Random] : values[kDeltaPhi_Random];
     // fold delta phi to [0, pi/2]
     values[kDeltaPhi_TPC] = values[kDeltaPhi_TPC] > o2::constants::math::PIHalf ? o2::constants::math::PI - values[kDeltaPhi_TPC] : values[kDeltaPhi_TPC];
     values[kDeltaPhi_FT0A] = values[kDeltaPhi_FT0A] > o2::constants::math::PIHalf ? o2::constants::math::PI - values[kDeltaPhi_FT0A] : values[kDeltaPhi_FT0A];
     values[kDeltaPhi_FT0C] = values[kDeltaPhi_FT0C] > o2::constants::math::PIHalf ? o2::constants::math::PI - values[kDeltaPhi_FT0C] : values[kDeltaPhi_FT0C];
+    values[kDeltaPhi_Random] = values[kDeltaPhi_Random] > o2::constants::math::PIHalf ? o2::constants::math::PI - values[kDeltaPhi_Random] : values[kDeltaPhi_Random];
     values[kCos2DeltaPhi_TPC] = std::cos(2. * (phi - Psi2ATPC));
     values[kCos2DeltaPhi_FT0A] = std::cos(2. * (phi - Psi2B));
     values[kCos2DeltaPhi_FT0C] = std::cos(2. * (phi - Psi2C));
+    values[kCos2DeltaPhi_Random] = std::cos(2. * (phi - values[kRandomPsi2]));
 
     float A2RP_TPC = values[kCos2DeltaPhi_TPC] / values[kR2EP];
     float A2RP_FT0A = values[kCos2DeltaPhi_FT0A] / values[kR2EP];
@@ -6757,6 +6776,11 @@ void VarManager::FillPairVn(T1 const& t1, T2 const& t2, float* values)
     values[kA2EP_TPC] = std::isnan(A2RP_TPC) || std::isinf(A2RP_TPC) ? o2::dqconstants::InvalidValueF : A2RP_TPC;
     values[kA2EP_FT0A] = std::isnan(A2RP_FT0A) || std::isinf(A2RP_FT0A) ? o2::dqconstants::InvalidValueF : A2RP_FT0A;
     values[kA2EP_FT0C] = std::isnan(A2RP_FT0C) || std::isinf(A2RP_FT0C) ? o2::dqconstants::InvalidValueF : A2RP_FT0C;
+
+    if (!std::isfinite(Psi2ATPC)) {
+      values[kDeltaPhi_TPC] = o2::dqconstants::InvalidValueF;
+      values[kCos2DeltaPhi_TPC] = o2::dqconstants::InvalidValueF;
+    }
   }
 
   //  kV4, kC4POI, kC4REF etc.
